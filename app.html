@@ -12,10 +12,10 @@
      ===================================================================== -->
 <script>
 /* =====================================================================
-   VERSION SITE (GitHub Pages) — app.html
-   Même application, même projet Firebase, mêmes écrans. Ce qui dépend du
-   téléphone (biométrie, fiche PDF enregistrée sur l'appareil) est neutralisé
-   plus bas, avec un message clair au lieu d'un bouton mort.
+   VERSION SITE (GitHub Pages) — app.html, generee par site-build.py
+   Meme application, meme projet Firebase, memes ecrans. Ce qui depend du
+   telephone (biometrie, scan du code, fiche PDF enregistree) est neutralise
+   plus bas avec un message clair, jamais avec un bouton mort.
    ===================================================================== */
 window.__web = true;
 window.FIREBASE_CONFIG = {
@@ -18603,7 +18603,12 @@ function topbar(opts={}){
 function cartN(){ return S.lines.reduce((n,l)=>n+l.qty,0); }
 function navBuyer(active){
   /* vente a domicile : ni carte ni retrait, donc ni onglet Carte ni reservations */
-  const items = [['home',t('door.shop'),'shop'],['explore',t('nav.maps'),'map'],
+  const lk = refLockUid();
+  const items = lk
+    ? [['home',t('door.shop'),'shop'],
+       ['booking',t('nav.book2'),'calendar'],['suivi',t('nav.suivi'),'receipt'],
+       ['profile',t('nav.profile'),'user']]
+    : [['home',t('door.shop'),'shop'],['explore',t('nav.maps'),'map'],
        ['booking',t('nav.book2'),'calendar'],['suivi',t('nav.suivi'),'receipt'],
        ['profile',t('nav.profile'),'user']];
   return `<div class="nav">${items.map(([s,k,i])=>`<a class="${active===s?'on':''}" onclick="go('${s}')">${ic(i)}<span>${k}</span></a>`).join('')}</div>`;
@@ -18654,7 +18659,7 @@ function weekdayShort(d){
   const loc = S.lang==='fr' ? 'fr-FR' : S.lang==='en' ? 'en-GB' : 'ar-MA';
   try { return d.toLocaleDateString(loc,{weekday:'short'}).replace(/\.$/,'').replace(/\u060C$/,''); } catch(e){ return d.getDate(); }
 }
-const APP_VER='1.9.13';
+const APP_VER='1.9.14';
 const SHOP_TEL='0522000000';
 function verLabel(){ return t('common.version').replace(/[0-9]+\.[0-9]+/,APP_VER); }
 function shopTel(){ return digits((S.shop&&S.shop.phone)||SHOP_TEL); }
@@ -18739,7 +18744,13 @@ SCREENS['gate'] = ()=>{
         <span class="d-ch">${ic('chevron')}</span>
       </button>
     </div>
-    <a class="link" role="button" tabindex="0" style="display:block;margin:24px auto 0;text-align:center;font-weight:600" onclick="go('refcode')">${t('ref.gate')}</a>
+    <div class="g-doors mt16">
+      <button class="door" onclick="go('refcode')">
+        <span class="d-ic">${ic('qr')}</span>
+        <span class="d-tx"><b>${t('acc.have')}</b><small>${t('acc.haveSub')}</small></span>
+        <span class="d-ch">${ic('chevron')}</span>
+      </button>
+    </div>
   </div>
 </div>`;
 };
@@ -19099,6 +19110,8 @@ function forgotFinish(){
 }
 
 SCREENS['home'] = ()=>{
+  const lk=refLockUid();
+  if (lk){ S.vendor=lk; return SCREENS['vendeur'](); }
   const first=String(meName()||'').trim().split(' ')[0]||'';
   return `
 ${topbar({bell:true})}
@@ -20348,7 +20361,7 @@ ${topbar({title:t('nav.book')})}
 <div class="screen"><div class="pad">
   <div class="hd"><div><h1>${t('book.title')}</h1><div class="sub2">${t('book.sub')}</div></div></div>
   <div class="sec"><h2>${t('book.perfume')}</h2></div>
-  <div class="bgrid">${PARFUMS.map(p=>`<button class="bcard ${S.book.id===p.id?'on':''}" aria-pressed="${S.book.id===p.id}" onclick="bookPick('${p.id}')">
+  <div class="bgrid">${(refLockUid()?PARFUMS.filter(p=>p.ownerUid===refLockUid()):PARFUMS).map(p=>`<button class="bcard ${S.book.id===p.id?'on':''}" aria-pressed="${S.book.id===p.id}" onclick="bookPick('${p.id}')">
       ${S.book.id===p.id?`<span class="btick" aria-hidden="true">✓</span>`:''}
       <span class="bimg">${img(p.photo)}</span><b>${t(p.k)}</b>
       <span class="bpr">${money(priceFor(p,bookMl(p)))} ${t('common.dh')} · ${bookMl(p)} ${t('p.ml')}</span></button>`).join('')}</div>
@@ -20358,7 +20371,7 @@ ${topbar({title:t('nav.book')})}
   <div class="chips wrap">${BOOK_SLOTS.map((x,i)=>`<button class="chip ${S.book.slot===i?'on':''}" aria-pressed="${S.book.slot===i}" onclick="bookSlot(${i})"><bdi dir="ltr">${x}</bdi></button>`).join('')}</div>
   <div class="sum mt16">
     <div class="ln"><span>${b?t(b.k)+' · '+bookMl(b)+' '+t('p.ml'):t('book.needPerfume')}</span><span>${b?money(priceFor(b,bookMl(b)))+' '+t('common.dh'):''}</span></div>
-    <div class="ln"><span>${t('book.pickup')}</span><span>${esc(shopName())}</span></div>
+    <div class="ln"><span>${t('book.pickup')}</span><span>${esc(refLockUid()?((shopByUid(refLockUid())||{}).name||shopName()):shopName())}</span></div>
   </div>
   <button class="btn block mt16" onclick="submitBooking()">${t('book.cta')}${b?' · '+money(priceFor(b,bookMl(b)))+' '+t('common.dh'):''}</button>
   <div style="height:90px"></div>
@@ -20689,6 +20702,22 @@ function refName(){
   const sh = shopByUid(S.ref.uid) || (S.vendor === S.ref.uid ? S.shop : null);
   return (sh && sh.name) || S.ref.code || '';
 }
+/* ---------- mode « arrive par un code boutique » (1.9.14) ----------
+   Tant qu'un code est actif, l'acheteur reste dans la boutique de ce code :
+   une seule boutique, ses parfums, ses avis, son profil. Le code se retire
+   depuis Profil > Code boutique. */
+function refLockUid(){
+  return (S.ref && S.ref.uid) ? S.ref.uid : '';
+}
+/* seuil de reservation : on demande d'abord s'il a deja un compte */
+function accAsk(){
+  S.returnTo = { screen: S.screen, parfum: S.parfum || null, ml: S.ml || null,
+                 book: S.book ? JSON.parse(JSON.stringify(S.book)) : null };
+  sheet('<div class="handle"></div><h3>' + t('acc.q') + '</h3>'
+    + '<p class="sm">' + t('acc.sub') + '</p>'
+    + '<button class="btn block" onclick="closeSheet();go(\'buyer-login\')">' + t('ask.yes') + '</button>'
+    + '<button class="btn block ghost mt8" onclick="closeSheet();go(\'buyer-signup\')">' + t('ask.no') + '</button>');
+}
 function refSave(code, uid){
   S.ref = {code: codeNorm(code), uid: uid || '', at: new Date().toISOString()};
   try { STORE.set('refshop', JSON.stringify(S.ref)); } catch(e){}
@@ -20757,7 +20786,6 @@ SCREENS['refcode'] = function(){
     + (S.refErr ? '<div class="err" role="alert">' + esc(S.refErr) + '</div>' : '')
     + '</div>'
     + '<button class="btn block" onclick="refApply(S.refIn)">' + t('ref.open') + '</button>'
-    + '<button class="btn block ghost mt12" onclick="refScan()">' + ic('qr') + t('ref.scan') + '</button>'
     + (S.ref ? '<div class="helpbox mt16"><b dir="ltr">' + esc(S.ref.code) + '</b> · ' + esc(refName() || '') + '</div>'
         + '<button class="btn block ghost mt12" onclick="refClear()">' + t('ref.clear') + '</button>' : '')
     + '<div style="height:20px"></div></div></div>'
@@ -20774,7 +20802,8 @@ function fOk(b){
 }
 function visibleParfums(){
   const q=String(S.q||'').trim().toLowerCase();
-  return PARFUMS.filter(b=>(S.cat==='all'||b.cat===S.cat) && (S.sex==='all'||b.sex===S.sex) && (!q || t(b.k).toLowerCase().indexOf(q)>-1) && fOk(b) && spOf(b.id).on!==false);
+  const lk=refLockUid();
+  return PARFUMS.filter(b=>(S.cat==='all'||b.cat===S.cat) && (S.sex==='all'||b.sex===S.sex) && (!q || t(b.k).toLowerCase().indexOf(q)>-1) && fOk(b) && spOf(b.id).on!==false && (!lk || b.ownerUid===lk));
 }
 function gridHTML(){
   const l=visibleParfums();
@@ -21571,7 +21600,7 @@ async function submitBooking(){
   if (!S.book.id){ toast(t('book.needPerfume')); return; }
   const b = PARFUMS.find(function(x){ return x.id === S.book.id; });
   if (!b) return;
-  if (!CLOUD.uid){ toast(t('cloud.needLogin')); go('buyer-login'); return; }
+  if (!CLOUD.uid){ accAsk(); return; }
   const d = bookDays()[S.book.day] || bookDays()[0];
   const bk = {
     no: makeRef(), id: b.id, ml: bookMl(b), price: priceFor(b, bookMl(b)), name: t(b.k), photo: b.photo,
@@ -22118,8 +22147,26 @@ Object.assign(window.T_EXTRA, {
   'own.badgeQueue':{fr:'Demandes de badge en attente', en:'Pending badge requests', ar:'طلبات التوثيق في الانتظار', dar:'طلبات التوثيق فالانتظار'},
   'own.waitList': {fr:'Boutiques en attente', en:'Waiting shops', ar:'متاجر في الانتظار', dar:'متاجر فالانتظار'},
   'ref.gate':     {fr:'J\u2019ai un code boutique', en:'I have a shop code', ar:'عندي كود ديال الحانوت', dar:'عندي كود ديال الحانوت'},
+  'acc.q':        {fr:'Avez-vous déjà un compte dans cette application ?',
+                   en:'Do you already have an account in this app?',
+                   ar:'واش عندك حساب من قبل فهاد التطبيق؟',
+                   dar:'واش عندك حساب من قبل فهاد التطبيق؟'},
+  'acc.sub':      {fr:'Votre réservation est gardée : connectez-vous ou créez un compte, et vous revenez exactement ici.',
+                   en:'Your reservation is kept: sign in or create an account, and you come right back here.',
+                   ar:'الحجز ديالك محفوظ: دخل ولا صاوب حساب، وترجع لنفس البلاصة.',
+                   dar:'الحجز ديالك محفوظ: دخل ولا صاوب حساب، وترجع لنفس البلاصة.'},
+  'ask.yes':      {fr:'Oui, je me connecte', en:'Yes, sign me in', ar:'إيه، ندخل', dar:'إيه، ندخل'},
+  'ask.no':       {fr:"Non, je crée un compte", en:"No, I'll create an account", ar:'لا، نصاوب حساب', dar:'لا، نصاوب حساب'},
+  'acc.have':     {fr:"J'ai déjà une boutique", en:'I already have a shop', ar:'عندي حانوت من قبل', dar:'عندي حانوت من قبل'},
+  'acc.haveSub':  {fr:'Entrez le code de la boutique', en:'Enter the shop code', ar:'دخل كود الحانوت', dar:'دخل كود الحانوت'},
+  'ref.only':     {fr:"Vous êtes entré par le code de cette boutique", en:'You entered through this shop code',
+                   ar:'نتا داخل بكود هاد الحانوت', dar:'نتا داخل بكود هاد الحانوت'},
+  'web.bio':      {fr:"Le site n'utilise pas Face ID ni l'empreinte : votre code PIN protège votre espace.",
+                   en:"The website can't use Face ID or a fingerprint: your PIN protects your space.",
+                   ar:"الموقع ما كيستعملش Face ID ولا البصمة: الكود السري هو لي كيحمي فضائك.",
+                   dar:"الموقع ما كيستعملش Face ID ولا البصمة: الكود السري هو لي كيحمي فضائك."},
   'ref.title':    {fr:'Code boutique', en:'Shop code', ar:'كود الحانوت', dar:'كود الحانوت'},
-  'ref.sub':      {fr:'Entre le code de la boutique qui t\u2019a envoyé ici, ou scanne son QR.', en:'Enter the code of the shop that sent you here, or scan its QR.', ar:'دخل كود الحانوت اللي صيفطك هنا، ولا سكانّي الكود ديالو.', dar:'دخل كود الحانوت اللي صيفطك هنا، ولا سكانّي الكود ديالو.'},
+  'ref.sub':      {fr:'Entre le code de la boutique qui t\u2019a envoyé ici.', en:'Enter the code of the shop that sent you here.', ar:'دخل كود الحانوت اللي صيفطك هنا.', dar:'دخل كود الحانوت اللي صيفطك هنا.'},
   'ref.ph':       {fr:'HACHIM', en:'HACHIM', ar:'HACHIM', dar:'HACHIM'},
   'ref.open':     {fr:'Ouvrir la boutique', en:'Open the shop', ar:'حل الحانوت', dar:'حل الحانوت'},
   'ref.scan':     {fr:'Scanner le QR de la boutique', en:'Scan the shop QR', ar:'سكانّي كود الحانوت', dar:'سكانّي كود الحانوت'},
@@ -22300,10 +22347,6 @@ Object.assign(window.T_EXTRA, {
   'theme.dark':    {fr:'Sombre', en:'Dark', ar:'غامق', dar:'غامق'},
   'theme.system':  {fr:'Système', en:'System', ar:'النظام', dar:'النظام'},
   'sec.bio':       {fr:'Empreinte digitale', en:'Fingerprint', ar:'بصمة الإصبع', dar:'بصمة الصبع'},
-  'web.bio':       {fr:"Le site n'utilise pas Face ID ni l'empreinte : votre code PIN protège votre espace.",
-                    en:"The website can't use Face ID or a fingerprint: your PIN protects your space.",
-                    ar:"الموقع ما كيستعملش Face ID ولا البصمة: الكود السري هو لي كيحمي فضائك.",
-                    dar:"الموقع ما كيستعملش Face ID ولا البصمة: الكود السري هو لي كيحمي فضائك."},
   'sec.bioSub':    {fr:"Déverrouille l'espace vendeur", en:'Unlocks the seller space', ar:'يفتح فضاء البائع', dar:'كيفتح فضاء البايع'},
   'sec.bioNeedPin':{fr:"Définissez d'abord un code PIN", en:'Set a PIN first', ar:'ضع رمز PIN أولاً', dar:'حط كود PIN قبل'},
   'sec.bioNo':     {fr:'Aucune empreinte enregistrée sur ce téléphone', en:'No fingerprint enrolled on this phone', ar:'لا توجد بصمة مسجلة على هذا الهاتف', dar:'ما كاينة حتى بصمة فهاد التيليفون'},
@@ -22448,15 +22491,24 @@ function enter(side){
   STORE.set('session', JSON.stringify({side: code, phone: digits(S.me.phone)}));
   S.side = code;
   S.stack = [];
+  /* il a commence une reservation avant de se connecter : on le remet la */
+  const back = S.returnTo;
+  if (back){
+    S.returnTo = null;
+    if (back.parfum) S.parfum = back.parfum;
+    if (back.ml) S.ml = back.ml;
+    if (back.book) S.book = back.book;
+  }
+  const target = back ? (back.screen || 'home') : (code === 's' ? 'seller-dashboard' : 'home');
   /* le PIN protege les deux espaces, pas seulement celui du vendeur */
   if (S.hasPin && !S.unlocked){
-    S.lockTarget = code === 's' ? 'seller-dashboard' : 'home';
+    S.lockTarget = target;
     S.pin = '';
     go('lock');
     bioMaybeAuto();
     return;
   }
-  go(code === 's' ? 'seller-dashboard' : 'home');
+  go(target);
 }
 function pinKey(k){
   if (k === 'del'){ S.pin = S.pin.slice(0, -1); S.pinMsg = ''; render(); return; }
@@ -24395,10 +24447,12 @@ function bEnsureReviews(){
 /* ---------------- boutiques ---------------- */
 function bShops(){
   const out = [];
+  const lk = refLockUid();
   const map = (typeof CLOUD_SHOPS !== 'undefined' && CLOUD_SHOPS) ? CLOUD_SHOPS : {};
   Object.keys(map).forEach(function(uid){
     const sh = map[uid] || {};
     if (sh.approved === false) return;
+    if (lk && uid !== lk) return;
     out.push(Object.assign({ uid: uid }, sh));
   });
   return out;
@@ -24460,7 +24514,12 @@ function bMyBuyers(){ const n = bBuyersOf(CLOUD.uid); return t(n > 1 ? 'ven.buye
 
 /* ---------------- deux portes ---------------- */
 function bDoor(kind){ S.door = kind === 'home' ? 'home' : 'shop'; go('sellers'); }
-function bOpenVendor(uid){ if (!uid) return; S.vendor = uid; go('vendeur'); }
+function bOpenVendor(uid){
+  if (!uid) return;
+  const lk = refLockUid();
+  if (lk && uid !== lk){ toast(t('ref.only')); return; }
+  S.vendor = uid; go('vendeur');
+}
 
 SCREENS['sellers'] = function(){
   bEnsureReviews();
@@ -24516,9 +24575,10 @@ SCREENS['vendeur'] = function(){
       + '<div class="tiny mt4">' + esc(String(r.at || '').slice(0, 10)) + '</div></div>';
   }).join('');
   const phone = String(sh.phone || '').replace(/\D/g, '');
-  return topbar({ back: 'sellers', title: sh.name || t('door.shop') })
+  return (refLockUid() ? topbar({ title: sh.name || t('door.shop') })
+                       : topbar({ back: 'sellers', title: sh.name || t('door.shop') }))
     + '<div class="screen"><div class="pad">'
-    + refBanner('shop')
+    + (refLockUid() ? '' : refBanner('shop'))
     + '<div class="vhead">' + bLogoHTML(sh, 'vlogo big')
     + '<div class="grow"><div class="vname">' + esc(sh.name || '—') + vBadge(sh) + '</div>'
     + '<div class="tiny">' + esc(kind === 'home' ? t('ven.homeArea') + ' ' + (bAreaOf(sh) || '—') : (bAreaOf(sh) || '—')) + '</div>'
@@ -24824,7 +24884,18 @@ async function bSaveCourier(no){
 }
 
 
-/* ---------- web : le code de l'URL ouvre la boutique une fois le catalogue prêt ---------- */
+/* ---------- web : le code saisi ou recu par l'URL ouvre la boutique ---------- */
+refScan = function(){};
+
+var _refApplyWeb = refApply;
+refApply = function(code){
+  var ok = _refApplyWeb(code);
+  try{
+    if (ok && S.ref && !S.ref.uid) window.__shopPending = codeNorm(code);
+  }catch(e){}
+  return ok;
+};
+
 var _cloudSyncWeb = cloudSync;
 cloudSync = async function(){
   var r = await _cloudSyncWeb();
